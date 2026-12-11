@@ -2,6 +2,7 @@
 import datetime as dt
 import math
 import random
+import re
 from pathlib import Path
 
 import themes
@@ -135,12 +136,13 @@ def sparkles(h, n=16):
 def drift(x0, x1, y, seed):
     """A soft ridge of snow lying along the top edge of a year's grid."""
     rnd = random.Random(seed)
-    d, x = [f"M{x0 - 4},{y + 3}"], x0 - 4
-    while x < x1 + 4:
-        w = rnd.uniform(16, 40)
-        d.append(f"q{w / 2:.1f},{-rnd.uniform(6, 11):.1f} {w:.1f},0")
-        x += w
-    d.append(f"L{x:.1f},{y + 6}L{x0 - 4},{y + 6}Z")
+    span, widths = x1 - x0 + 8, []
+    while sum(widths) < span:
+        widths.append(rnd.uniform(16, 40))
+    fit = span / sum(widths)
+    d = [f"M{x0 - 4},{y + 3}"]
+    d += [f"q{w * fit / 2:.1f},{-rnd.uniform(6, 11):.1f} {w * fit:.1f},0" for w in widths]
+    d.append(f"L{x1 + 4:.1f},{y + 6}L{x0 - 4},{y + 6}Z")
     return "".join(d)
 
 
@@ -319,18 +321,20 @@ def build(out):
     today = dt.date.fromisoformat(max(days))
     total = last_year()["total"]
     current = streaks(days)["current"]["length"]
-    name, theme = themes.pick(today)
+    out = Path(out)
+    worn = re.search(r'data-look="([^"]+)"', out.read_text()) if out.exists() else None
+    look, theme = themes.pick(today, worn and worn[1])
     C = theme["palette"]
     body, css, h = plate(days, today, total, current, theme)
     title = (f"{total:,} contributions in the last year; current streak {current} days; longest streak {RECORD:,} days. "
              "Every year since 2023 as a contribution grid, filling in behind a running orange tabby, "
              "with a gray cat chasing it.")
     style = "\n".join(css + ["@media (prefers-reduced-motion:reduce){*{animation:none!important}}"])
-    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {h}" width="{W}" height="{h}" role="img">'
+    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {h}" width="{W}" height="{h}" role="img" data-look="{look}">'
            f"<title>{title}</title><style>{style}</style>"
            f'<rect width="{W}" height="{h}" rx="20" fill="{C["ground"]}"/>'
            f'<rect x=".5" y=".5" width="{W - 1}" height="{h - 1}" rx="19.5" fill="none" stroke="{C["line"]}"/>'
            f"{body}</svg>")
-    Path(out).parent.mkdir(parents=True, exist_ok=True)
-    Path(out).write_text(svg)
-    return name
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(svg)
+    return look
