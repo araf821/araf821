@@ -267,18 +267,25 @@ GALLOP = {
 }
 
 
-def _gait_css(k, period, gait, lag, extra=()):
-    """One timing rule for every joint, its keyframes, and the far legs running `lag` of a stride behind."""
+def _gait_css(k, strides, gait, lag, extra=()):
+    """Timing for every joint, its keyframes, and the far legs running `lag` of a stride behind.
+
+    `strides` is [(starts at, seconds long), ...]: each plays once, so a run can change pace, and the last repeats.
+    """
+    secs = lambda values: ",".join(f"{v:.3f}s" for v in values)
+    times = lambda name: ",".join([name] * len(strides))
     joints = [(f"{limb}{side}{j}", f"{limb}{j}", side == "f") for limb, n in (("f", 2), ("h", 3)) for side in "nf" for j in range(1, n + 1)]
     named = [(c, name) for c, name, _ in joints] + [(c, c) for c in extra]
-    return ([",".join(f".{k}{c}" for c, _ in named) + f"{{animation:{period}s linear infinite}}",
-             "".join(f".{k}{c}{{animation-name:{k}{name}" + (f";animation-delay:-{period * lag:.3f}s" if far else "") + "}"
-                     for c, name, far in joints),
-             "".join(f".{k}{c}{{animation-name:{k}{c}}}" for c in extra)]
+    late = f";animation-delay:{secs(t - d * lag for t, d in strides)}"
+    return ([",".join(f".{k}{c}" for c, _ in named)
+             + f"{{animation-timing-function:linear;animation-duration:{secs(d for _, d in strides)};"
+               f"animation-delay:{secs(t for t, _ in strides)};animation-iteration-count:{'1,' * (len(strides) - 1)}infinite}}",
+             "".join(f".{k}{c}{{animation-name:{times(k + name)}{late if far else ''}}}" for c, name, far in joints),
+             "".join(f".{k}{c}{{animation-name:{times(k + c)}}}" for c in extra)]
             + [_cycle(f"{k}{name}", keys) for name, keys in gait.items()])
 
 
-def tabby_run(k="tr", period=.3, scarf=None, hat=None):
+def tabby_run(k="tr", strides=((0, .3),), scarf=None, hat=None):
     """Side view at a gallop: hinds land and push into a stretched leap, fronts land, the back arches to gather."""
     front = lambda inner: _around(*M, inner, f"{k}sf")
     rear = lambda inner: _around(*M, inner, f"{k}sr")
@@ -292,8 +299,8 @@ def tabby_run(k="tr", period=.3, scarf=None, hat=None):
     svg = (f'<g class="{k}bb"><g transform="translate(0,{FAR_UP})">{far}</g>{tail}{rear(_side_torso(k, "r"))}'
            f'{front(_side_torso(k, "f"))}{near}{wrap}{head}</g>')
     gait = {**GALLOP, "sr": [(f, -a) for f, a in GALLOP["sf"]]}
-    css = _gait_css(k, period, gait, .1, ("sf", "sr", "tl", "hm", "bb")) + [
-        f".{k}scarf{{animation:{k}flap {period * 1.5:.2f}s ease-in-out infinite}}"
+    css = _gait_css(k, strides, gait, .1, ("sf", "sr", "tl", "hm", "bb")) + [
+        f".{k}scarf{{animation:{k}flap .45s ease-in-out infinite}}"
         f"@keyframes {k}flap{{0%,100%{{transform:rotate(-6deg) scale(1,1)}}50%{{transform:rotate(7deg) scale(.94,1.12)}}}}"]
     return svg, css
 
@@ -449,7 +456,7 @@ def _gray_hind_leg(fill, cls=("", "", "")):
     return _pivot(0, 0, thigh + _pivot(2, 8.4, shin + _pivot(-5.6, 4.2, foot, cls[2]), cls[1]), cls[0])
 
 
-def gray_run(k="gr", period=.36):
+def gray_run(k="gr", strides=((0, .36),)):
     """The chubby gray cat at a determined waddle-gallop, facing right, gold eyes wide open."""
     def legs(side, fill):
         hip, shoulder = (-11.6, -19) if side == "f" else (-15, -19), (10, -17.8) if side == "f" else (14, -17.8)
@@ -468,7 +475,7 @@ def gray_run(k="gr", period=.36):
     gait = {name: [(f, a * .8) for f, a in GALLOP[name]] for name in ("f1", "f2", "h1", "h2", "h3")}
     gait |= {"tl": [(0, 6), (.4, -4), (.7, -8)], "hm": [(0, 3), (.4, 4), (.6, 0), (.85, -1)],
              "bb": [(0, (-.6, -2.4)), (.2, (-1, -1)), (.38, (-3, 0)), (.55, (-.4, 2.4)), (.7, (-.4, 1)), (.86, (-2.4, 0))]}
-    return svg, _gait_css(k, period, gait, .12, ("tl", "hm", "bb"))
+    return svg, _gait_css(k, strides, gait, .12, ("tl", "hm", "bb"))
 
 
 LEAF = ("M0,-6.5 C3.8,-4.2 4.2,1.2 0,6.5 C-4.2,1.2 -3.8,-4.2 0,-6.5 Z",

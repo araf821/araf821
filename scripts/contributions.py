@@ -211,6 +211,24 @@ def drift(x0, x1, y, seed):
     return "".join(d)
 
 
+def dash(v0, v1, length):
+    """A run that bursts off at v0 px/s and sheds speed all the way down to v1 at `length`.
+
+    Returns two functions: how long it takes to cover a distance, and its strides, which lengthen as it slows.
+    """
+    k = (v0 - v1) / length
+    when = lambda s: math.log(v0 / (v0 - k * min(s, length))) / k + max(0, s - length) / v1
+    speed = lambda t: max(v1, v0 * math.exp(-k * t))
+
+    def strides(start, stop, slowest):
+        out, t = [], 0
+        while not out or start + t < stop:
+            out.append((start + t, slowest * (v1 / speed(t)) ** .45))
+            t += out[-1][1]
+        return out
+    return when, strides
+
+
 def plate(days, today, total, current, theme, reading=None, secs=None):
     C = theme["palette"]
     x0, x1, gap = 56, W - 56, 4.2
@@ -229,9 +247,7 @@ def plate(days, today, total, current, theme, reading=None, secs=None):
         return lambda n: 0 if n == 0 else 1 + sum(n > t for t in q)
 
     # the tabby runs each year's lane and wraps at the card's edge; the dots pop in `lag` behind its haunches
-    S, v, xs, xe, t0, pause, lag = 1.45, 1250, -90, W + 90, .35, .12, 34
-    row_t = (xe - xs) / v
-    start = lambda i: t0 + i * (row_t + pause)
+    S, xs, xe, t0, lag = 1.45, -90, W + 90, .35, 34
     t_w = (today - first_sunday(today.year)).days // 7
     # late in December there's no room left after today, so the tabby hops up onto the year's top edge instead,
     # just short of the year total
@@ -239,14 +255,17 @@ def plate(days, today, total, current, theme, reading=None, secs=None):
     if perch:
         this_year = sum(n for k, n in days.items() if k.startswith(str(today.year)))
         x_stop = x1 - NUM.width(format(this_year, ","), 30, -0.01) - 116
-        t_stop = start(last) + (x_stop - 70 - xs) / v + .42
     else:
         x_stop = (x0 + (t_w + 1) * p + x1) / 2 + 6
-        t_stop = start(last) + (x_stop - xs) / v + .12
+    # it tears through the first year and slows steadily until it's `brake` short of its spot
+    brake, lane = 70, xe - xs
+    when, strides = dash(4500, 240, last * lane + x_stop - brake - xs)
+    at = lambda i, x: t0 + when(i * lane + x - xs)
+    t_stop = at(last, x_stop - brake) + .42
 
     def front(i, cx):
-        t = start(i) + max(0, cx + lag - xs) / v
-        return min(t, t_stop + .05) if i == last else t
+        t = at(i, cx + lag)
+        return min(t, t_stop + .3) if i == last else t
 
     body, css = [], []
     for i, yr in enumerate(yrs):
@@ -304,26 +323,24 @@ def plate(days, today, total, current, theme, reading=None, secs=None):
     rest = oy0 + last * bh + head - 3 if perch else last_bottom
     keys = []
     for i in range(len(yrs)):
-        ground = oy0 + i * bh + head + grid
-        keys.append((start(i), xs, ground, "linear"))
-        if i < last:
-            keys.append((start(i) + row_t, xe, ground, "linear"))
-            keys.append((start(i) + row_t + .001, xs, ground + bh, "linear"))
-        elif perch:
-            t_hop = start(i) + (x_stop - 70 - xs) / v
-            keys.append((t_hop, x_stop - 70, ground, "linear"))
-            keys += [(t_hop + .42 * f, x_stop - 70 * (1 - f), ground + (rest - ground) * f - 46 * math.sin(math.pi * f), "linear")
-                     for f in (j / 8 for j in range(1, 9))]
-        else:
-            keys.append((start(i) + (x_stop - 70 - xs) / v, x_stop - 70, ground, "cubic-bezier(.2,.6,.35,1)"))
-            keys.append((t_stop, x_stop, ground, "linear"))
+        ground, end = oy0 + i * bh + head + grid, x_stop - brake if i == last else xe
+        for j in range(13):
+            x = xs + (end - xs) * j / 12
+            keys.append((at(i, x) + (.001 if i and not j else 0), x, ground, "linear"))
+    t_brake = keys[-1][0]
+    if perch:
+        keys += [(t_brake + .42 * f, x_stop - brake * (1 - f), ground + (rest - ground) * f - 46 * math.sin(math.pi * f), "linear")
+                 for f in (j / 8 for j in range(1, 9))]
+    else:
+        keys[-1] = (*keys[-1][:3], "cubic-bezier(.3,.45,.4,1)")
+        keys.append((t_stop, x_stop, ground, "linear"))
     frames = "".join(f"{pct(t)}{{transform:translate({x:.1f}px,{y:.1f}px) scale({S});animation-timing-function:{e}}}"
                      for t, x, y, e in keys)
     css.append(f".tab{{transform:translate({x_stop:.1f}px,{rest:.1f}px) scale({S});animation:tab {T:.3f}s both}}"
                f"@keyframes tab{{0%{{transform:translate({xs}px,{oy0 + head + grid:.1f}px) scale({S})}}{frames}}}")
     scarf = theme["scarf"]
     hat = theme["hat"]
-    rsvg, rcss = vcats.tabby_run("tr", scarf=scarf, hat=hat)
+    rsvg, rcss = vcats.tabby_run("tr", strides(t0, t_stop, .5), scarf=scarf, hat=hat)
     ssvg, scss = vcats.tabby_stand("ts", look_at=t_look, look_back=.22, scarf=scarf, hat=hat)
     fsvg, fcss = vcats.tabby_front("tf", delay=t_turn, scarf=scarf, hat=hat, prop=theme["prop"])
     css += rcss + scss + fcss
@@ -341,26 +358,27 @@ def plate(days, today, total, current, theme, reading=None, secs=None):
                 f'<g class="tab-front">{fsvg}</g></g>')
 
     # the gray cat joins late, chases along this year's top edge, gives up and flops down asleep
-    G, gv = 1.25, 900
+    G = 1.25
     g_edge = oy0 + last * bh + head + 1
-    g_in = start(last) + .45
     g_x = x0 + 30 * p
-    g_stop = g_in + (g_x - xs) / gv + .18
+    g_when, g_strides = dash(1500, 180, g_x - xs)
+    g_in = at(last, xs) + .3
+    g_stop = g_in + g_when(g_x - xs)
     settle = theme["settle"]
     gray_nap = vcats.gray_sleep("gs", settle=(settle, g_stop + 1.2) if settle else None)
-    css += vcats.gray_run("gr")[1] + gray_nap[1]
+    grsvg, grcss = vcats.gray_run("gr", g_strides(g_in, g_stop, .6))
+    css += grcss + gray_nap[1]
+    chase = "".join(f"{pct(g_in + g_when(s))}{{transform:translate({xs + s:.1f}px,{g_edge:.1f}px) scale({G})}}"
+                    for s in ((g_x - xs) * j / 12 for j in range(13)))
     css.append(f".gry{{transform:translate({g_x:.1f}px,{g_edge:.1f}px) scale({G});animation:gry {T:.3f}s linear both}}"
-               f"@keyframes gry{{0%,{pct(g_in)}{{transform:translate({xs}px,{g_edge:.1f}px) scale({G})}}"
-               f"{pct(g_in + (g_x - 60 - xs) / gv)}{{transform:translate({g_x - 60:.1f}px,{g_edge:.1f}px) scale({G});"
-               f"animation-timing-function:cubic-bezier(.2,.6,.35,1)}}"
-               f"{pct(g_stop)}{{transform:translate({g_x:.1f}px,{g_edge:.1f}px) scale({G})}}}}"
+               f"@keyframes gry{{0%{{transform:translate({xs}px,{g_edge:.1f}px) scale({G})}}{chase}}}"
                f".gry-run{{opacity:0;animation:gryrun {T:.3f}s steps(1,end) both}}"
                f"@keyframes gryrun{{0%{{opacity:1}}{pct(g_stop)}{{opacity:0}}}}"
                f".gry-nap{{animation:grynap {T:.3f}s both}}"
                f"@keyframes grynap{{0%,{pct(g_stop)}{{opacity:0;transform:scale(-1.08,.8)}}"
                f"{pct(g_stop + .001)}{{opacity:1;transform:scale(-1.08,.8);animation-timing-function:cubic-bezier(.2,.9,.3,1.3)}}"
                f"{pct(g_stop + .35)}{{transform:scale(-1,1)}}100%{{opacity:1;transform:scale(-1,1)}}}}")
-    body.append(f'<g class="gry"><g class="gry-run">{vcats.gray_run("gr")[0]}</g>'
+    body.append(f'<g class="gry"><g class="gry-run">{grsvg}</g>'
                 f'<g class="gry-nap" style="transform:scale(-1,1)">{gray_nap[0]}</g></g>')
     zx, zy = g_x + 8, g_edge - 38
     body.append("".join(f'<path class="zz zz{i}" d="{PIX.path("z", zx + i * 9, zy - i * 11, 15 + i * 4)}" '
