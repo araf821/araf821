@@ -1,0 +1,4 @@
+{
+  "rewrites": [{ "source": "/plate.svg", "destination": "/api/plate" }],
+  "ignoreCommand": "git diff --quiet HEAD^ HEAD -- api scripts fonts requirements.txt vercel.json"
+}

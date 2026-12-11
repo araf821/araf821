@@ -1,5 +1,6 @@
 """The contributions plate: every year since 2023 as a paw grid, with the cats chasing through it."""
 import datetime as dt
+import json
 import math
 import random
 import re
@@ -46,6 +47,35 @@ def header(C, total, current):
         out.append(label(cap, x, 194, 20, C["muted"], "end"))
         x -= max(NUM.width(big, 56, -0.02) + uw, PIX.width(cap.upper(), 20, .04)) + 56
     return "".join(out)
+
+
+def clock(x, y, C, temp=None, secs=None, size=20):
+    """Toronto's time and temperature, whichever we know, right-aligned at x.
+
+    Each digit is a strip of characters that steps past a window on a loop, started part-way through (`secs` since
+    midnight), so the clock keeps time without a script.
+    """
+    lh, adv = size * 1.6, PIX.width("0", size) + .04 * size
+    degrees = "" if temp is None else f"{'−' if temp <= -.5 else ''}{abs(temp):.0f}°C"
+    if secs is None:
+        return label(degrees, x, y, size, C["muted"], "end"), []
+    text = "TORONTO   :  :     " + (f"  {degrees}" if degrees else "")
+    left = x - adv * len(text) + .04 * size
+    reels = [(8, ["12"] + [f"{n:2}" for n in range(1, 12)], 3600), (11, "012345", 600), (12, "0123456789", 60),
+             (14, "012345", 10), (15, "0123456789", 1), (17, ["AM", "PM"], 43200)]
+    out = [label(text[:8], left, y, size, C["muted"]),
+           f'<path d="{PIX.path(text[8:], left + 8 * adv, y, size, .04)}" fill="{C["ink"]}"/>',
+           f'<clipPath id="ck"><rect x="{left:.1f}" y="{y - size}" width="{x - left:.1f}" height="{size * 1.3:g}"/></clipPath>',
+           '<g clip-path="url(#ck)">']
+    css = []
+    for col, faces, step in reels:
+        n, loop = len(faces), len(faces) * step
+        at = secs % loop
+        strip = "".join(PIX.path(f, left + col * adv, y + i * lh, size, .04) for i, f in enumerate(faces))
+        out.append(f'<path class="reel" style="transform:translateY({-int(at // step) * lh:g}px);'
+                   f'animation:reel{n} {loop}s steps({n}) -{at:.2f}s infinite" d="{strip}" fill="{C["ink"]}"/>')
+        css.append(f"@keyframes reel{n}{{from{{transform:none}}to{{transform:translateY({-n * lh:g}px)}}}}")
+    return "".join(out) + "</g>", sorted(set(css))
 
 
 def first_sunday(year):
@@ -133,6 +163,41 @@ def sparkles(h, n=16):
     return "".join(out), css
 
 
+def rainfall(h, n=130, slant=.2):
+    """Streaks of rain driving down across the whole card."""
+    rnd = random.Random(404)
+    drops, css = [], [".drop{animation:drop linear infinite}"
+                      f"@keyframes drop{{from{{transform:translate(0,-40px)}}to{{transform:translate({-(h + 80) * slant:.0f}px,{h + 40}px)}}}}"]
+    for _ in range(n):
+        near = rnd.random()
+        length, dur = 12 + 14 * near, 1.5 - .6 * near
+        drops.append(f'<path class="drop" style="animation-duration:{dur:.2f}s;animation-delay:-{rnd.uniform(0, dur):.2f}s" '
+                     f'd="M{rnd.uniform(0, W + h * slant):.0f},0l{-length * slant:.1f},{length:.1f}" '
+                     f'stroke="#b9d6ea" stroke-width="{1.1 + near * .8:.1f}" stroke-linecap="round" opacity="{.25 + .35 * near:.2f}"/>')
+    return "".join(drops), css
+
+
+def clouds():
+    """Dim clouds drifting behind the numbers."""
+    shape = "M18,60a22,22 0 0 1 4,-43a34,34 0 0 1 62,-6a26,26 0 0 1 43,12a19,19 0 0 1 3,37z"
+    out, css = [], [f".cloud{{animation:cloud linear infinite}}@keyframes cloud{{from{{transform:translate(-340px,0)}}to{{transform:translate({W + 60}px,0)}}}}"]
+    for y, size, dur, at in ((22, 1.7, 150, .26), (96, 1.15, 120, .66), (44, 1.35, 135, .97)):
+        out.append(f'<g class="cloud" style="animation-duration:{dur}s;animation-delay:-{dur * at:.0f}s">'
+                   f'<path transform="translate(0,{y}) scale({size})" d="{shape}" fill="#8d9bab" opacity=".17"/></g>')
+    return "".join(out), css
+
+
+def stars(h, n=70):
+    """A clear night: a crescent moon and stars, thickest near the top."""
+    rnd = random.Random(77)
+    out = ['<path d="M622,66a30,30 0 1 0 26,45a25,25 0 0 1 -26,-45z" fill="#f4e8c3"/>']
+    css = [".star{animation:star ease-in-out infinite alternate}@keyframes star{from{opacity:.25}to{opacity:1}}"]
+    for _ in range(n):
+        out.append(f'<circle class="star" style="animation-duration:{rnd.uniform(1.4, 3.6):.1f}s;animation-delay:-{rnd.uniform(0, 4):.1f}s" '
+                   f'cx="{rnd.uniform(16, W - 16):.0f}" cy="{16 + (h - 32) * rnd.random() ** 2.2:.0f}" r="{rnd.choice((1.2, 1.6, 2.2)):g}" fill="#fff8e2"/>')
+    return "".join(out), css
+
+
 def drift(x0, x1, y, seed):
     """A soft ridge of snow lying along the top edge of a year's grid."""
     rnd = random.Random(seed)
@@ -146,7 +211,7 @@ def drift(x0, x1, y, seed):
     return "".join(d)
 
 
-def plate(days, today, total, current, theme):
+def plate(days, today, total, current, theme, reading=None, secs=None):
     C = theme["palette"]
     x0, x1, gap = 56, W - 56, 4.2
     p = (x1 - x0 + gap) / 53
@@ -231,6 +296,7 @@ def plate(days, today, total, current, theme):
         body.append(label(first.strftime("%b"), x0 + (first - first_sunday(today.year)).days // 7 * p,
                           last_bottom + 34, 16, C["faint"]))
 
+    behind = len(body)
     # the tabby stops in this year's unwritten days, looks back at the dots, then turns to face us
     t_look, t_turn = t_stop + .3, t_stop + 1.55
     T = t_turn + .5
@@ -259,7 +325,7 @@ def plate(days, today, total, current, theme):
     hat = theme["hat"]
     rsvg, rcss = vcats.tabby_run("tr", scarf=scarf, hat=hat)
     ssvg, scss = vcats.tabby_stand("ts", look_at=t_look, look_back=.22, scarf=scarf, hat=hat)
-    fsvg, fcss = vcats.tabby_front("tf", delay=t_turn, scarf=scarf, hat=hat)
+    fsvg, fcss = vcats.tabby_front("tf", delay=t_turn, scarf=scarf, hat=hat, prop=theme["prop"])
     css += rcss + scss + fcss
     css.append(f".tab-run{{opacity:0;animation:tabrun {T:.3f}s steps(1,end) both}}"
                f"@keyframes tabrun{{0%{{opacity:1}}{pct(t_stop)}{{opacity:0}}}}"
@@ -306,35 +372,52 @@ def plate(days, today, total, current, theme):
     h = round(last_bottom + 70)
     weather = {"snow": lambda: snowfall(h), "light snow": lambda: snowfall(h, 30, (1.2, 1.6, 2.2, 2.8)),
                "flurries": lambda: snowfall(h, 14, (1.2, 1.6, 2)), "leaves": lambda: leaffall(h),
-               "sparkles": lambda: sparkles(h)}
+               "sparkles": lambda: sparkles(h), "rain": lambda: rainfall(h),
+               "clouds": clouds, "stars": lambda: stars(h)}
     for kind in theme["falling"]:
         layer, wcss = weather[kind]()
+        if kind == "rain":   # behind the cats, so the umbrella keeps it off
+            body.insert(behind, layer)
+        else:
+            body.append(layer)
+        css += wcss
+    sky = []
+    for kind in theme["sky"]:
+        layer, wcss = weather[kind]()
+        sky.append(layer)
+        css += wcss
+    if reading or secs is not None:
+        layer, wcss = clock(x1, 62, C, reading and reading["temp"], secs)
         body.append(layer)
         css += wcss
     if "lights" in theme["ledge"]:
         css.append(".bulb{animation:twinkle ease-in-out infinite alternate}@keyframes twinkle{from{opacity:.45}to{opacity:1}}")
-    return header(C, total, current) + "".join(body), css, h
+    return "".join(sky) + header(C, total, current) + "".join(body), css, h
 
 
-def build(out):
-    days = load_days()
+def render(days, total, look, theme, now=None, secs=None):
     today = dt.date.fromisoformat(max(days))
-    total = last_year()["total"]
     current = streaks(days)["current"]["length"]
-    out = Path(out)
-    worn = re.search(r'data-look="([^"]+)"', out.read_text()) if out.exists() else None
-    look, theme = themes.pick(today, worn and worn[1])
     C = theme["palette"]
-    body, css, h = plate(days, today, total, current, theme)
+    body, css, h = plate(days, today, total, current, theme, now, secs)
     title = (f"{total:,} contributions in the last year; current streak {current} days; longest streak {RECORD:,} days. "
              "Every year since 2023 as a contribution grid, filling in behind a running orange tabby, "
              "with a gray cat chasing it.")
     style = "\n".join(css + ["@media (prefers-reduced-motion:reduce){*{animation:none!important}}"])
-    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {h}" width="{W}" height="{h}" role="img" data-look="{look}">'
-           f"<title>{title}</title><style>{style}</style>"
-           f'<rect width="{W}" height="{h}" rx="20" fill="{C["ground"]}"/>'
-           f'<rect x=".5" y=".5" width="{W - 1}" height="{h - 1}" rx="19.5" fill="none" stroke="{C["line"]}"/>'
-           f"{body}</svg>")
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {h}" width="{W}" height="{h}" role="img" data-look="{look}">'
+            f"<title>{title}</title><style>{style}</style>"
+            f'<clipPath id="card"><rect width="{W}" height="{h}" rx="20"/></clipPath>'
+            f'<rect width="{W}" height="{h}" rx="20" fill="{C["ground"]}"/>'
+            f'<rect x=".5" y=".5" width="{W - 1}" height="{h - 1}" rx="19.5" fill="none" stroke="{C["line"]}"/>'
+            f'<g clip-path="url(#card)">{body}</g></svg>')
+
+
+def build(out):
+    """Draw the plate to `out`, and save its numbers alongside for the live endpoint."""
+    out, days, total = Path(out), load_days(), last_year()["total"]
+    worn = re.search(r'data-look="([^"]+)"', out.read_text()) if out.exists() else None
+    look, theme, now = themes.pick(dt.date.fromisoformat(max(days)), worn and worn[1])
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(svg)
+    out.write_text(render(days, total, look, theme, now))
+    out.with_name("data.json").write_text(json.dumps({"look": look, "total": total, "days": days}))
     return look

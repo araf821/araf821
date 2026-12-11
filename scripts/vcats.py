@@ -319,8 +319,29 @@ def _mirror(half):
     return half + [(-x, y, *r) for x, y, *r in reversed(half) if x]
 
 
-def tabby_front(k="tf", blink_every=4.2, delay=0, scarf=None, hat=None):
-    """Facing us, sitting, tail up its side; blinks now and then."""
+def _umbrella(k):
+    """A yellow umbrella planted beside the cat and leaning over it; the canopy springs open."""
+    lit, dark = "#f6c445", "#dd9f2b"
+    canopy = (f'<path d="M-41,-92 C-39,-111 -21,-122 0,-122 C21,-122 39,-111 41,-92 Q30.8,-97.5 20.5,-92 Q10.2,-97.5 0,-92 '
+              f'Q-10.2,-97.5 -20.5,-92 Q-30.8,-97.5 -41,-92 Z" fill="{lit}"/>'
+              f'<path d="M0,-122 C-13,-117 -19.6,-106 -20.5,-92 Q-10.2,-97.5 0,-92 Z" fill="{dark}"/>'
+              f'<path d="M0,-122 C21,-122 39,-111 41,-92 Q30.8,-97.5 20.5,-92 C19.6,-106 13,-117 0,-122 Z" fill="{dark}"/>'
+              f'<path d="M0,-122 v-4" stroke="{dark}" stroke-width="2.6" stroke-linecap="round"/>')
+    shaft = ('<path d="M0,-118 V-5 q0,5 4.4,5 q4.2,0 4.2,-4.6" stroke="#8a6a4d" stroke-width="2.4" fill="none" stroke-linecap="round"/>')
+    spread = _pivot(0, -100, f'<g transform="translate(0,100)">{canopy}</g>', f"{k}open")
+    return f'<g transform="translate(-31,-.8) rotate(14)">{shaft}{spread}</g>'
+
+
+def _sunglasses(k):
+    lens = lambda s: (f'<path d="M{s * 1.9},-56.6 L{s * 14.4},-57 C{s * 14.8},-50.4 {s * 12.2},-46.8 {s * 8.2},-46.8 '
+                      f'C{s * 4.2},-46.8 {s * 2},-50 {s * 1.9},-56.6 Z" fill="#17181d" stroke="#17181d" stroke-width="1.2" stroke-linejoin="round"/>')
+    glint = lambda x: f'<path d="M{x},-49.4 L{x + 3.4},-55.2 h2 L{x + 2},-49.4 Z" fill="#fff" opacity=".38"/>'
+    return (f'<g class="{k}shades"><path d="M-16.6,-57.4 L16.6,-57.4" stroke="#17181d" stroke-width="2.2" stroke-linecap="round"/>'
+            f'{lens(-1)}{lens(1)}{glint(-11.6)}{glint(5)}</g>')
+
+
+def tabby_front(k="tf", blink_every=4.2, delay=0, scarf=None, hat=None, prop=None):
+    """Facing us, sitting, tail up its side; blinks now and then. `prop` is an umbrella or sunglasses."""
     torso = _path(_mirror([(0, -42), (9.6, -41), (14.4, -36.4), (16.6, -27.6), (17.6, -17), (15, -5.6), (8, -.6), (0, 0)]))
     head_d = _path(_mirror([(0, -66.6), (8.2, -65.6), (13.8, -61.8), (16.6, -55), (16.8, -48.6), (14.6, -43.2), (10, -39.4),
                             (4.6, -37.8), (0, -37.4)]))
@@ -376,13 +397,20 @@ def tabby_front(k="tf", blink_every=4.2, delay=0, scarf=None, hat=None):
         defs, paint, colour = _paint(scarf, k)
         wrap = (defs + _knit(paint, "M6,-34.6 L11.6,-35.6 L12.8,-21 L7,-20.2 Z") + _fringe(colour, (7.4, -20.6), (12.4, -21), (0, 2.6))
                 + _knit(paint, "M-14.6,-41 Q0,-34 14.6,-41 L15,-35.2 Q0,-28 -15,-35.2 Z"))
-    topper = _front_hat(hat) if hat else ""
-    svg = f"<defs>{clip}</defs>{tail}{body}{haunches}{gap}{legs}{wrap}{head}{topper}"
+    topper = (_sunglasses(k) if prop == "sunglasses" else "") + (_front_hat(hat) if hat else "")
+    cover = _umbrella(k) if prop == "umbrella" else ""
+    svg = f"<defs>{clip}</defs>{cover}{tail}{body}{haunches}{gap}{legs}{wrap}{head}{topper}"
     T = blink_every
     css = [f".{k}eye{{animation:{k}blink {T}s {delay + 1.2:.2f}s infinite}}"
            f"@keyframes {k}blink{{0%,92%,100%{{transform:none}}95%{{transform:scale(1,.12)}}}}",
            f".{k}tail{{animation:{k}flick 3.4s ease-in-out {delay + .6:.2f}s infinite}}"
            f"@keyframes {k}flick{{0%,70%,100%{{transform:none}}80%{{transform:rotate(-7deg)}}90%{{transform:rotate(3deg)}}}}"]
+    if prop == "umbrella":
+        css.append(f".{k}open{{animation:{k}open .5s cubic-bezier(.2,.9,.3,1.5) {delay + .55:.2f}s both}}"
+                   f"@keyframes {k}open{{from{{transform:scale(.12,1.15)}}}}")
+    elif prop == "sunglasses":
+        css.append(f".{k}shades{{animation:{k}shades 1.1s cubic-bezier(.3,0,.3,1) {delay + .9:.2f}s both}}"
+                   f"@keyframes {k}shades{{from{{opacity:0;transform:translate(0,-58px)}}25%{{opacity:1}}}}")
     return svg, css
 
 

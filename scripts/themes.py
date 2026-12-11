@@ -13,12 +13,14 @@ DEFAULT = {
         "empty": "#121c16", "now": "#ff9d4a",
         "ramp": ["#21492e", "#2b6b40", "#3a9149", "#76c25f", "#c6ec86"],
     },
+    "sky": (),         # what hangs behind the numbers: clouds, stars
     "falling": (),     # weather layers drifting over the card
     "ledge": (),       # what lies along each year's top edge: snow, leaves, lights
     "settle": None,    # what lands on the napping gray cat: snow or a leaf
     "bulbs": (),       # light colours when the ledge has lights
     "scarf": None,     # one colour, or (base, stripe)
     "hat": None,
+    "prop": None,      # what the tabby gets out once it sits down: umbrella or sunglasses
 }
 
 THEMES = {
@@ -31,7 +33,22 @@ THEMES = {
         },
         "scarf": "#c9433c",
     },
-    "cool": {"scarf": "#3f6e57"},
+    "cool": {
+        "palette": {
+            "ground": "#091214", "line": "#1a2c2f", "ink": "#e6efec", "muted": "#8aa2a1", "faint": "#536a6b",
+            "empty": "#111d20", "now": "#ff9d4a",
+            "ramp": ["#1c474c", "#24666b", "#2e8b89", "#66beb1", "#c0efdb"],
+        },
+        "scarf": "#3f6e57",
+    },
+    "hot": {
+        "palette": {
+            "ground": "#150d11", "line": "#34202a", "ink": "#fdf0e1", "muted": "#b59c95", "faint": "#77625f",
+            "empty": "#211419", "now": "#7fe6e1",
+            "ramp": ["#5a2140", "#97304a", "#d9553f", "#f79445", "#ffd980"],
+        },
+        "prop": "sunglasses",
+    },
     "fall": {
         "palette": {
             "ground": "#0f1318", "line": "#232a33", "ink": "#efe8dc", "muted": "#9c9a94", "faint": "#61666d",
@@ -57,16 +74,27 @@ THEMES = {
     },
 }
 
+RAINY = {
+    "ground": "#0c1116", "line": "#222b34", "ink": "#e7edf2", "muted": "#919da9", "faint": "#5b6672",
+    "empty": "#141b22", "now": "#ffc24a",
+    "ramp": ["#2a3a4a", "#3a5267", "#4f728b", "#83a8bf", "#cfe4ef"],
+}
+
 # what the weather adds on top of a theme
 EXTRAS = {
+    "night": {"sky": ("stars",)},
+    "cloudy": {"sky": ("clouds",), "dull": .4},
+    "rain": {"palette": RAINY, "falling": ("rain",), "prop": "umbrella"},
     "flurries": {"falling": ("flurries",)},
     "light-snow": {"falling": ("light snow",), "settle": "snow"},
     "snow": {"falling": ("snow",), "settle": "snow"},
     "drifts": {"ledge": ("snow",)},
 }
 
-# WMO weather code -> what's coming down
-SKY = {71: "light-snow", 73: "snow", 75: "snow", 77: "flurries", 85: "light-snow", 86: "snow"}
+# WMO weather code -> what it looks like out; 0 and 1 are clear
+SKY = {**dict.fromkeys((2, 3, 45, 48), "cloudy"),
+       **dict.fromkeys((51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82, 95, 96, 99), "rain"),
+       71: "light-snow", 73: "snow", 75: "snow", 77: "flurries", 85: "light-snow", 86: "snow"}
 
 # (first day, last day, theme) as (month, day); windows may wrap past New Year.
 HOLIDAYS = [((12, 20), (1, 3), "holidays")]
@@ -87,13 +115,24 @@ def look_for(now, today):
         parts = ["winter"]
     elif now["temp"] < 14:
         parts = ["fall" if _within(today, *LEAF_SEASON) else "cool"]
-    else:
+    elif now["temp"] < 27:
         parts = ["default"]
+    else:
+        parts = ["hot"]
     if now["code"] in SKY:
         parts.append(SKY[now["code"]])
+    elif not now["day"]:
+        parts.append("night")
     if now["snow"] >= 1:
         parts.append("drifts")
     return "+".join(parts)
+
+
+def _dulled(colour, amount):
+    """The same colour on a gray day."""
+    rgb = [int(colour[i:i + 2], 16) for i in (1, 3, 5)]
+    gray = .3 * rgb[0] + .59 * rgb[1] + .11 * rgb[2]
+    return "#" + "".join(f"{round(c + (gray - c) * amount):02x}" for c in rgb)
 
 
 def compose(look):
@@ -101,14 +140,18 @@ def compose(look):
     theme = {**DEFAULT, **THEMES[base]}
     for extra in extras:
         for key, value in EXTRAS[extra].items():
+            if key in ("palette", "dull") and base in {t for _, _, t in HOLIDAYS}:
+                continue   # holidays keep their colours whatever the weather
+            if key == "dull":
+                key, value = "palette", {**theme["palette"], "ramp": [_dulled(c, value) for c in theme["palette"]["ramp"]]}
             theme[key] = theme[key] + value if isinstance(value, tuple) else value
     return theme
 
 
 def pick(today: dt.date, last=None):
-    """The look for right now; if the weather can't be reached, whatever the plate wore `last`."""
-    look = os.environ.get("THEME")
+    """The look for right now and the reading behind it; if the weather can't be reached, whatever the plate wore `last`."""
+    look, now = os.environ.get("THEME"), None
     if not look:
         now = weather.now()
         look = look_for(now, today) if now else last or "default"
-    return look, compose(look)
+    return look, compose(look), now
