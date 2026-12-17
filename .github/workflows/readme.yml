@@ -4,9 +4,14 @@ on:
   schedule:
     - cron: "17 */2 * * *"
   workflow_dispatch:
+  push:   # a new look or a new bake needs new light straight away
+    branches: [master]
+    paths: ["scripts/**", ".github/workflows/readme.yml"]
 
 permissions:
   contents: write
+
+concurrency: refresh
 
 jobs:
   refresh:
@@ -20,11 +25,36 @@ jobs:
       - run: python scripts/build.py
         env:
           GH_TOKEN: ${{ github.token }}
-      - name: Commit if changed
-        run: |
-          git diff --quiet assets && exit 0
+      - run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+      # goes up before the numbers it was baked for, so the live plate never goes looking for light that isn't there yet
+      - name: Bake the light
+        id: light
+        continue-on-error: true
+        timeout-minutes: 15
+        env:
+          LIGHT: ${{ runner.temp }}/light
+          GIT_INDEX_FILE: ${{ runner.temp }}/light-index
+        run: |
+          pip install --only-binary :all: -r scripts/bake-requirements.txt
+          mkdir "$LIGHT"
+          if git fetch --depth 1 origin light:refs/light; then git archive refs/light | tar -x -C "$LIGHT"; fi
+          python scripts/bake.py "$LIGHT"
+          echo '{"git": {"deploymentEnabled": false}}' > "$LIGHT/vercel.json"
+          # a branch with a single commit, replaced every time, so old loops don't pile up in the repo
+          git --work-tree="$LIGHT" add --all
+          tree=$(git write-tree)
+          if [ "$GITHUB_REF_NAME" != master ] || [ "$tree" = "$(git rev-parse -q --verify "refs/light^{tree}")" ]; then exit 0; fi
+          git push --force origin "$(git commit-tree "$tree" -m "Light for the plate, see skies/README.md"):refs/heads/light"
+      - name: Commit if changed
+        if: github.ref_name == 'master'
+        run: |
+          git diff --quiet assets && exit 0
           git add assets
           git commit -m "Refresh README stats"
+          git pull --rebase   # baking takes minutes, and something may have been merged meanwhile
           git push
+      - name: Say so if the light failed
+        if: steps.light.outcome == 'failure'
+        run: exit 1

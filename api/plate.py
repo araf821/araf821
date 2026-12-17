@@ -3,6 +3,9 @@ import datetime as dt
 import json
 import sys
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
+from http.client import HTTPException
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -10,10 +13,13 @@ from zoneinfo import ZoneInfo
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 import contributions  # noqa: E402
+import light  # noqa: E402
 import themes  # noqa: E402
 import weather  # noqa: E402
 
-DATA = "https://raw.githubusercontent.com/araf821/araf821/master/assets/data.json"
+REPO = "https://raw.githubusercontent.com/araf821/araf821"
+DATA = f"{REPO}/master/assets/data.json"
+POOL = ThreadPoolExecutor(8)
 
 
 def saved():
@@ -21,17 +27,40 @@ def saved():
     try:
         with urllib.request.urlopen(DATA, timeout=3) as r:
             return json.load(r)
-    except (OSError, ValueError):
+    except (OSError, ValueError, HTTPException):
         return json.loads((ROOT / "assets" / "data.json").read_text())
 
 
+@lru_cache(maxsize=32)
+def filmed(name):
+    """A loop of light the scheduled refresh baked. A name always holds the same loop, so fetch it only once."""
+    with urllib.request.urlopen(f"{REPO}/light/{name}", timeout=1.5) as r:
+        loop = r.read()
+    if loop[4:12] != b"ftypavis" or len(loop) > 1_000_000:
+        raise ValueError(f"{name} is not a loop we can show")
+    return loop
+
+
+def lit(svg, look, palette, now):
+    """The plate with its light on, or just as it was drawn if anything about the light isn't right."""
+    try:
+        sky = light.sky_for(look, now)
+        loop = POOL.submit(filmed, light.name(light.recipe(svg, palette, sky))).result(timeout=2)
+        return light.dress(svg, palette, sky, sky and (ROOT / "skies" / sky).read_bytes(), loop)
+    except Exception as e:   # whatever went wrong, the drawn plate is complete without it
+        print(f"no light: {e!r}")
+        return svg
+
+
 def draw():
-    data, now = saved(), weather.now(tries=1, timeout=3)
+    stats, reading = POOL.submit(saved), POOL.submit(weather.now, tries=1, timeout=3)
+    data, now = stats.result(), reading.result()
     t = dt.datetime.now(ZoneInfo("America/Toronto"))
     look = themes.look_for(now, t.date()) if now else data["look"]
     days = {d: n for d, n in data["days"].items() if d <= t.date().isoformat()}
     secs = t.hour * 3600 + t.minute * 60 + t.second + t.microsecond / 1e6
-    return contributions.render(days, data["total"], look, themes.compose(look), now, secs)
+    theme = themes.compose(look)
+    return lit(contributions.render(days, data["total"], look, theme, now, secs), look, theme["palette"], now)
 
 
 class handler(BaseHTTPRequestHandler):
