@@ -11,6 +11,10 @@ import vcats
 from common import face, last_year, load_days, streaks
 
 W = 1200
+X0, GAP = 56, 4.2
+PITCH = (W - 2 * X0 + GAP) / 53                   # from one square to the next
+TOP, HEAD, GRID = 252, 46, 7 * PITCH - GAP        # where the first year starts, then each year's heading and squares
+YEAR = HEAD + GRID + 40                           # from one year to the next
 RECORD = 1007
 FIRST_YEAR = 2023
 NUM = face("Geist[wght].ttf", wght=620)
@@ -190,7 +194,7 @@ def clouds():
 def stars(h, n=70):
     """A clear night: a crescent moon and stars, thickest near the top."""
     rnd = random.Random(77)
-    out = ['<path d="M622,66a30,30 0 1 0 26,45a25,25 0 0 1 -26,-45z" fill="#f4e8c3"/>']
+    out = ['<path class="moon" d="M622,66a30,30 0 1 0 26,45a25,25 0 0 1 -26,-45z" fill="#f4e8c3"/>']
     css = [".star{animation:star ease-in-out infinite alternate}@keyframes star{from{opacity:.25}to{opacity:1}}"]
     for _ in range(n):
         out.append(f'<circle class="star" style="animation-duration:{rnd.uniform(1.4, 3.6):.1f}s;animation-delay:-{rnd.uniform(0, 4):.1f}s" '
@@ -231,11 +235,8 @@ def dash(v0, v1, length):
 
 def plate(days, today, total, current, theme, reading=None, secs=None):
     C = theme["palette"]
-    x0, x1, gap = 56, W - 56, 4.2
-    p = (x1 - x0 + gap) / 53
-    size = round(p - gap, 2)
-    oy0, head, grid, after = 252, 46, 7 * p - gap, 40
-    bh = head + grid + after
+    x0, x1, p, size = X0, W - X0, PITCH, round(PITCH - GAP, 2)
+    oy0, head, grid, bh = TOP, HEAD, GRID, YEAR
     yrs = list(range(FIRST_YEAR, today.year + 1))
     last = len(yrs) - 1
     top = sorted(n for k, n in days.items() if k >= f"{FIRST_YEAR}-01-01" and n)[-12]
