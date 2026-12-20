@@ -2,7 +2,7 @@
 
 GitHub shows images without scripts, so shaders can't run there; they are filmed ahead of time as short loops instead.
 The skies never change and live in skies/. The light on the squares follows the data, so the scheduled refresh films it
-(bake.py) and names each loop after exactly what it lights. A plate whose loop isn't there simply stays as it was drawn.
+(bake.py) and names each loop after exactly what it lights. The sky can play even when the matching glow is unavailable.
 """
 import base64
 import hashlib
@@ -14,6 +14,10 @@ from contributions import TOP, W, YEAR
 from themes import HOLIDAYS
 
 METHOD = 1   # raise this when bake.py would film the same squares differently
+
+SNOW_SKY_HEIGHT = 360
+SNOW_SKIES = {"flurries": "snow-light.avif", "light-snow": "snow-light.avif",
+              "snow": "snow-steady.avif", "heavy-snow": "snow-heavy.avif"}
 
 SQUARE = re.compile(r'<rect x="([\d.]+)" y="([\d.]+)" width="[\d.]+" height="[\d.]+" rx="4" fill="(#\w+)"/>')
 BULB = re.compile(r'<circle cx="([\d.]+)" cy="([\d.]+)" r="9.5" fill="(#\w+)"')
@@ -33,12 +37,16 @@ def height(svg):
 
 
 def sky_for(look, now):
-    """The filmed sky behind a look, if it has one. Without a reading we can't tell day from night, so none."""
+    """The filmed sky behind a look, if it has one."""
     base, *extras = look.split("+")
     if now and base in {theme for _, _, theme in HOLIDAYS}:
         return "hills-clear.avif" if "night" in extras else "hills.avif"
-    if now and base == "winter" and not now["day"]:
-        return "aurora.avif" if "night" in extras else "clouds.avif" if "cloudy" in extras else None
+    if base == "winter":
+        for extra in extras:
+            if extra in SNOW_SKIES:
+                return SNOW_SKIES[extra]
+        if now and not now["day"]:
+            return "aurora.avif" if "night" in extras else "clouds.avif" if "cloudy" in extras else None
     return None
 
 
@@ -84,8 +92,11 @@ def backdrop(svg, palette, sky, loop):
     if not sky:
         return (f'<g class="baked">{ground}<rect x=".5" y=".5" width="{W - 1}" height="{h - 1}" rx="19.5" fill="none" '
                 f'stroke="{palette["line"]}"/></g>')
-    high, fade = (320, .74) if sky.startswith("hills") else (1188, .9)
-    snowing = f'<g mask="url(#sky)">{flakes()}</g>' if high == 320 and 'class="flake"' in svg else ""
+    hills = sky.startswith("hills")
+    high, fade = (320, .74) if hills else (1188, .9)
+    if sky.startswith("snow-"):
+        high, fade = SNOW_SKY_HEIGHT, .62
+    snowing = f'<g mask="url(#sky)">{flakes()}</g>' if hills and 'class="flake"' in svg else ""
     return (f'<linearGradient id="dim" x2="0" y2="1"><stop offset="{fade}" stop-color="#fff"/><stop offset="1"/></linearGradient>'
             f'<mask id="sky"><rect width="{W}" height="{high}" fill="url(#dim)"/></mask>'
             f'<g class="baked">{ground}{image(loop, high, "sky")}{snowing}</g>')
@@ -116,7 +127,7 @@ def dress(svg, palette, sky, sky_loop, loop):
     swaps = ""   # what was drawn to stand in for light makes way for the real thing
     if sky:
         swaps += f".cloud,.star{'' if sky == 'hills-clear.avif' else ',.moon'}{{display:none}}"
-    if BULB.search(svg):   # bulbs turn to unlit glass, and the snow dims so they can colour it
+    if loop and BULB.search(svg):   # bulbs turn to unlit glass, and the snow dims so they can colour it
         swaps += '.bulb{animation:none;opacity:.6}.bulb circle{display:none}.fade[fill="#e9f3fd"]{fill:#5f6580;opacity:1}'
     css = (".lit{animation:lit 1.4s ease-out both}@keyframes lit{from{opacity:0}}"
            ".far{animation:far linear infinite}@keyframes far{from{transform:translateY(-6px)}to{transform:translateY(326px)}}"
@@ -124,4 +135,4 @@ def dress(svg, palette, sky, sky_loop, loop):
     head, body = svg.split(stage, 1)
     behind, front = body.split(tabby, 1)
     return (head.replace("</style>", f"\n{css}</style>", 1) + stage + backdrop(svg, palette, sky, sky_loop)
-            + behind + glow(svg, loop) + tabby + front)
+            + behind + (glow(svg, loop) if loop else "") + tabby + front)

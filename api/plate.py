@@ -42,14 +42,23 @@ def filmed(name):
 
 
 def lit(svg, look, palette, now):
-    """The plate with its light on, or just as it was drawn if anything about the light isn't right."""
+    """Add the sky and square glow when their loops are available."""
+    sky, sky_loop, loop = light.sky_for(look, now), None, None
     try:
-        sky = light.sky_for(look, now)
+        if sky:
+            sky_loop = (ROOT / "skies" / sky).read_bytes()
+    except OSError as e:
+        print(f"no sky: {e!r}")
+    try:
         loop = POOL.submit(filmed, light.name(light.recipe(svg, palette, sky))).result(timeout=2)
-        return light.dress(svg, palette, sky, sky and (ROOT / "skies" / sky).read_bytes(), loop)
-    except Exception as e:   # whatever went wrong, the drawn plate is complete without it
-        print(f"no light: {e!r}")
-        return svg
+    except Exception as e:
+        print(f"no glow: {e!r}")
+    if sky_loop or loop:
+        try:
+            return light.dress(svg, palette, sky if sky_loop else None, sky_loop, loop)
+        except Exception as e:
+            print(f"no light: {e!r}")
+    return svg
 
 
 def draw():
