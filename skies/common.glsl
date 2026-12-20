@@ -4,6 +4,7 @@ uniform float t;        // 0 to 1 around the loop; everything that moves must ar
 uniform float scale;    // pixels for each unit of the card, which is 1200 wide
 uniform float high;     // picture height in pixels
 uniform bool clear;     // a clear night, or one with cloud
+uniform float snowfall; // 0 to 1, controlling the weight of the snow in a winter sky
 uniform vec3 ground;    // the card's own background, so the picture fades into it
 out vec4 o;
 const float TAU = 6.2831853;

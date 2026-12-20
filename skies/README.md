@@ -2,9 +2,9 @@
 
 GitHub shows images without scripts, so the plate's shaders are filmed ahead of time as 10 second loops and embedded in the SVG.
 
-- **Skies** (`skies/*.avif`) never change. They are filmed from the `.glsl` files here: `clouds` and `aurora` for winter nights, `hills` and `hills-clear` for the holidays.
+- **Skies** (`skies/*.avif`) are filmed from the `.glsl` files here. Winter uses `clouds` and `aurora` for nights, `snow-light` for flurries and light snow, `snow-steady` for regular snow, and `snow-heavy` for heavy snow. The holidays use `hills` and `hills-clear`.
 - **Light on the squares** follows the data, so the Refresh README workflow bakes it with `scripts/bake.py` and keeps it on the `light` branch. That branch is one commit, replaced every time. Each file is named after a hash of everything it lights: squares, colours, bulbs and snow.
-- `scripts/light.py` puts both into the drawn plate. If the matching loop is missing or slow, the plate is served exactly as it was drawn.
+- `scripts/light.py` puts both into the drawn plate. The sky can play if the matching glow is missing or slow. Reduced-motion viewers get the hand-drawn plate.
 
 ## Change a sky
 
@@ -19,6 +19,6 @@ This uses your installed Chrome. Commit the new `.avif`. Keep anything that move
 
 Edit `scripts/bake.py` and raise `METHOD` in `scripts/light.py`, so the plate asks for the new version. Colours and layout need no bump. Merging runs the workflow, which bakes it.
 
-## If the plate looks plain
+## If the squares don't glow
 
-The function log says why (`no light: ...`). Usually the last workflow run failed at "Bake the light"; run Refresh README again.
+Check the function log for `no glow: ...`. If the last workflow run failed at "Bake the light", run Refresh README again.

@@ -88,13 +88,14 @@ EXTRAS = {
     "flurries": {"falling": ("flurries",)},
     "light-snow": {"falling": ("light snow",), "settle": "snow"},
     "snow": {"falling": ("snow",), "settle": "snow"},
+    "heavy-snow": {"falling": ("snow",), "settle": "snow"},
     "drifts": {"ledge": ("snow",)},
 }
 
 # WMO weather code -> what it looks like out; 0 and 1 are clear
 SKY = {**dict.fromkeys((2, 3, 45, 48), "cloudy"),
        **dict.fromkeys((51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82, 95, 96, 99), "rain"),
-       71: "light-snow", 73: "snow", 75: "snow", 77: "flurries", 85: "light-snow", 86: "snow"}
+       71: "light-snow", 73: "snow", 75: "heavy-snow", 77: "flurries", 85: "light-snow", 86: "heavy-snow"}
 
 # (first day, last day, theme) as (month, day); windows may wrap past New Year.
 HOLIDAYS = [((12, 20), (1, 3), "holidays")]

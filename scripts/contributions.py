@@ -96,7 +96,10 @@ def snowfall(h, n=64, sizes=(1.4, 1.8, 2.3, 2.9, 3.6)):
     for i in range(n):
         r = rnd.choice(sizes)
         dur = 16 - r * 2.6 + rnd.uniform(-1.5, 1.5)
-        flakes.append(f'<g class="flake" style="animation-duration:{dur:.1f}s;animation-delay:-{rnd.uniform(0, dur):.1f}s">'
+        elapsed = rnd.uniform(0, dur)
+        y = -12 + (h + 36) * elapsed / dur   # resting position when motion is reduced
+        flakes.append(f'<g class="flake" transform="translate(0 {y:.1f})" '
+                      f'style="animation-duration:{dur:.1f}s;animation-delay:-{elapsed:.1f}s">'
                       f'<g class="sway" style="animation-duration:{rnd.uniform(2.2, 4.2):.1f}s;animation-delay:-{rnd.uniform(0, 4):.1f}s">'
                       f'<circle cx="{rnd.uniform(8, W - 8):.0f}" cy="0" r="{r}" fill="#fff" opacity="{min(.95, .4 + r * .15):.2f}"/></g></g>')
     return "".join(flakes), css
