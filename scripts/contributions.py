@@ -361,12 +361,19 @@ def plate(days, today, total, current, theme, reading=None, secs=None):
     body.append(f'<g class="tab"><g class="tab-run">{rsvg}</g><g class="tab-stand">{ssvg}</g>'
                 f'<g class="tab-front">{fsvg}</g></g>')
 
-    # the gray cat joins late, chases along this year's top edge, gives up and flops down asleep
-    G = 1.25
-    g_edge = oy0 + last * bh + head + 1
-    g_x = x0 + 30 * p
-    g_when, g_strides = dash(1500, 180, g_x - xs)
+    # the gray cat joins late, gives chase, gives up and flops down asleep: on this year's top edge, in the middle or as
+    # near to it as the squares reach. Early in the year they can't hold it clear of the year's number, so it follows
+    # the tabby along the ground and naps behind it instead
+    G, g_half, g_mid, g_gap = 1.25, 44, x0 + 30 * p, 160
+    g_x, g_edge = min(g_mid, x0 + t_w * p + size - g_half), oy0 + last * bh + head + 1
+    grounded = g_x - g_half < x0 + NUM.width(str(today.year), 30, -0.01) + 12
+    if grounded:
+        g_x, g_edge = x_stop - g_gap, last_bottom - 3
+    # a shorter run starts slower, so it always brakes the same way
+    g_when, g_strides = dash(180 + 1320 * (g_x - xs) / (g_mid - xs), 180, g_x - xs)
     g_in = at(last, xs) + .3
+    if grounded:   # they share a lane, so it sets off late enough to stay off the tabby's tail
+        g_in = max(g_in, *(at(last, xs + s + g_gap) - g_when(s) for s in ((g_x - xs) * j / 12 for j in range(13))))
     g_stop = g_in + g_when(g_x - xs)
     settle = theme["settle"]
     gray_nap = vcats.gray_sleep("gs", settle=(settle, g_stop + 1.2) if settle else None)

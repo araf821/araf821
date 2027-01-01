@@ -98,7 +98,7 @@ SKY = {**dict.fromkeys((2, 3, 45, 48), "cloudy"),
        71: "light-snow", 73: "snow", 75: "heavy-snow", 77: "flurries", 85: "light-snow", 86: "heavy-snow"}
 
 # (first day, last day, theme) as (month, day); windows may wrap past New Year.
-HOLIDAYS = [((12, 20), (1, 3), "holidays")]
+HOLIDAYS = [((12, 20), (1, 7), "holidays")]
 LEAF_SEASON = ((10, 1), (11, 30))   # the weather can't tell us when the trees turn
 
 
